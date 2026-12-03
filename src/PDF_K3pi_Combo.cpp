@@ -22,9 +22,9 @@
 #include <vector>
 
 namespace {
-  const TString lhcb_paper_2026_src =
-      "https://arxiv.org/abs/2611.26449; "
-      "https://gitlab.cern.ch/lhcb-b2oc/CommonAnalysisTools/k3pi-combiner/-/tags/lhcb-gamma-charm-2026";
+  const TString lhcb_paper_2026_src = "https://arxiv.org/abs/2611.26449; "
+                                      "https://gitlab.cern.ch/lhcb-b2oc/CommonAnalysisTools/k3pi-combiner/-/blob/"
+                                      "9df496ed8a119292109d2b21a74607307551930a/tests/reference/charmOnly2026.json";
 }  // namespace
 
 PDF_K3pi_Combo::PDF_K3pi_Combo(const TString measurement_id, const parametrisations::mix mix_param)
@@ -51,7 +51,7 @@ void PDF_K3pi_Combo::initRelations() {
   const auto y = utils::y_expression(mix_param);
   theory = new RooArgList("theory");  ///< the order of this list must match that of the COR matrix!
   theory->add(*(Utils::makeTheoryVar("rMix_th", std::format("sqrt(TMath::Sq({}) + TMath::Sq({}))", x, y), parameters)));
-  theory->add(*(Utils::makeTheoryVar("pMix_th", std::format("TMath::ATan2({}, {})", x, y), parameters)));
+  theory->add(*(Utils::makeTheoryVar("pMix_th", std::format("TMath::ATan2({}, {})", y, x), parameters)));
   theory->add(*(Utils::makeTheoryVar("dx_th", utils::dx_expression(mix_param), parameters)));
   theory->add(*(Utils::makeTheoryVar("dy_th", utils::dy_expression(mix_param), parameters)));
 }
