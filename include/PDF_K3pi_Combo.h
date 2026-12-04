@@ -21,13 +21,18 @@
  * The four observables are
  *
  *   rMix = sqrt(x^2 + y^2),
- *   pMix = atan2(x, y)  (in radians),
+ *   pMix = atan2(y, x),
  *   dx,
  *   dy,
  *
- * with (dx, dy) following the same conventions of the bin-flip variables (see PDF_BinFlip). The hadronic parameters of
- * D -> K+ pi- pi- pi+ decays are profiled in the combination, so this PDF should not be combined with other
- * measurements of the same decay that are included in the combination.
+ * with (dx, dy) following the same conventions of the bin-flip variables (see PDF_BinFlip).
+ * The second relation implies:
+ *
+ *   x = rMix * cos(pMix),
+ *   y = rMix * sin(pMix).
+ *
+ * The hadronic parameters of D -> K+ pi- pi- pi+ decays are profiled in the combination, so this PDF should not be
+ * combined with other measurements of the same decay that are included in the combination.
  *
  * Tags:
  * - LHCb-PAPER-2026-058: built from

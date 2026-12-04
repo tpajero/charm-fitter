@@ -325,8 +325,8 @@ BREAKDOWN_SCANS_2D: dict[str, dict[tuple[str, str], dict[str, Any]]] = {
         ("phiM", "phiG"): {"xrange": Range((-0.1, 0.1)), "yrange": Range((-0.41, 0.3))},
     },
     "k3pi": {
-        ("x", "y"): {"xrange": Range((-2e-3, 10e-3)), "yrange": Range((0.0, 10e-3))},
-        ("x12", "y12"): {"xrange": Range((0.0, 10e-3)), "yrange": Range((0.0, 10e-3))},
+        ("x", "y"): {"xrange": Range((0.0, 10e-3)), "yrange": Range((0.5e-3, 8e-3))},
+        ("x12", "y12"): {"xrange": Range((0.0, 10e-3)), "yrange": Range((0.5e-3, 8e-3))},
         ("qop", "phi"): {"xrange": Range((0.9, 1.1)), "yrange": Range((-0.2, 0.2))},
         ("phiM", "phiG"): {"xrange": Range((-0.2, 0.2)), "yrange": Range((-0.2, 0.2))},
     },
