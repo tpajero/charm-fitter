@@ -1,0 +1,35 @@
+# Test the branches pushed to GitHub, by starting a pipeline of gammacombo/core on the CERN GitLab, which builds core with
+# this commit of charm-fitter and runs the tests. The `main` branch is tested on GitLab before being mirrored to GitHub.
+#
+# Needs the secret GITLAB_TRIGGER_TOKEN, a pipeline trigger token of the GitLab project gammacombo/core. Secrets are not
+# available in forks, so their branches are not tested.
+
+name: GitLab tests
+
+on:
+  push:
+    branches-ignore: [main]
+
+permissions: {}
+
+jobs:
+  trigger:
+    if: github.repository == 'tpajero/charm-fitter' && !github.event.deleted
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the GitLab pipeline
+        env:
+          TOKEN: ${{ secrets.GITLAB_TRIGGER_TOKEN }}
+        run: |
+          if [ -z "${TOKEN}" ]; then
+            echo "::error::The secret GITLAB_TRIGGER_TOKEN is not set"
+            exit 1
+          fi
+          curl --silent --show-error --fail-with-body --max-time 60 --output response.json \
+            --form-string "token=${TOKEN}" \
+            --form-string "ref=charm-fitter" \
+            --form-string "variables[CHARM_URL]=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" \
+            --form-string "variables[CHARM_REF]=${GITHUB_SHA}" \
+            https://gitlab.cern.ch/api/v4/projects/gammacombo%2Fcore/trigger/pipeline \
+            || { cat response.json; exit 1; }
+          echo "Pipeline started: $(jq -r .web_url response.json)" | tee -a "${GITHUB_STEP_SUMMARY}"
