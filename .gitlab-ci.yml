@@ -1,14 +1,26 @@
-# This is the CI/CD pipeline for the repository mirror in Gitlab.
+# This is the CI/CD pipeline of the GitLab repository, whose `main` branch is mirrored to GitHub (see CONTRIBUTING.md).
 
 stages:
   - pre-commit
-  - build-and-test
+  - initialisation
+  - build
+  - test
+
+# Build and test this commit with the public version of core on GitHub. The jobs run in this project rather than in
+# gammacombo/core, so that private branches (code, logs and plots) are visible only to the members of this project.
+include:
+  - remote: https://raw.githubusercontent.com/gammacombo/gammacombo/charm-fitter/ci/charm-tests.yml
 
 variables:
-  NO_LBLOGIN: "1"
+  CHARM_URL: ${CI_PROJECT_URL}.git
+  CHARM_REF: $CI_COMMIT_SHA
+  CONFIG_FILE_WS: config/ws-combo/plotting/2024.py
+  CONFIG_FILE: config/charm-combo/plotting/WA-2026-11.py
 
 check-formatting:
   stage: pre-commit
+  rules:
+    - when: on_success
   image: gitlab-registry.cern.ch/lhcb-docker/os-base/alma9-devel:latest
   variables:
     PRE_COMMIT_HOME: ${CI_PROJECT_DIR}/.cache/pre-commit
@@ -23,14 +35,3 @@ check-formatting:
       pip install -U pre-commit
   script:
     - pre-commit run --all-files --show-diff-on-failure
-
-trigger-pipeline:
-  stage: build-and-test
-  trigger:
-    project: gammacombo/core
-    branch: charm-fitter
-    strategy: depend
-  variables:
-    CHARM_BRANCH: $CI_COMMIT_REF_NAME
-    CONFIG_FILE_WS: config/ws-combo/plotting/2024.py
-    CONFIG_FILE: config/charm-combo/plotting/WA-2025-06.py
