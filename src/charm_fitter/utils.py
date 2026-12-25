@@ -2,6 +2,7 @@ import argparse
 import importlib
 import os
 import re
+import shutil
 import subprocess
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -23,6 +24,7 @@ from gc_core.mpl_tools import (
     print_interval,
     read_gc_scan,
 )
+from gc_core.utils import save_figure
 from matplotlib.ticker import MaxNLocator
 from scipy.stats import chi2
 
@@ -473,6 +475,7 @@ class Plotter:
     fopts: list[Any] = field(default_factory=list)
     mopts: list[Any] = field(default_factory=list)
     extensions: list[str] = field(default_factory=_default_extensions)
+    compress: bool = True
 
     def add_scan(
         self,
@@ -758,7 +761,7 @@ class Plotter:
         self.save.parent.mkdir(parents=True, exist_ok=True)
         for ext in self.extensions:
             path = self.save.with_suffix(f".{ext}")
-            fig.savefig(path)
+            save_figure(fig, path, compress=self.compress)
             print(f"Saved plot: {str(path)!r}")
 
         if not interactive:
@@ -1152,6 +1155,8 @@ def plots_1d(
             legfill=plot.legfill,
             legfontsize=plot.legfontsize,
             legncol=plot.legncol,
+            extensions=list(args.formats),
+            compress=args.compress,
         )
 
         dcs_cpv_vals = _dcs_cpv_vals(args, compare_dcs_hypos)
@@ -1246,6 +1251,8 @@ def plots_2d(
             legfill=plot.legfill,
             legfontsize=plot.legfontsize,
             legncol=plot.legncol,
+            extensions=list(args.formats),
+            compress=args.compress,
         )
 
         dcs_cpv_vals = _dcs_cpv_vals(args, compare_dcs_hypos)
@@ -1307,6 +1314,32 @@ def plots_2d(
         plotter.plot()
 
 
+def add_output_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the options on the rendering and the format of the plots, shared by all the plotting scripts."""
+    parser.add_argument(
+        "-f",
+        "--formats",
+        nargs="+",
+        default=["pdf"],
+        choices=["pdf", "svg", "png", "eps"],
+        help="Output format(s) of the plots, e.g. `-f pdf svg` to also produce SVG files for the website",
+    )
+    parser.add_argument(
+        "--no-compress",
+        dest="compress",
+        default=True,
+        action="store_false",
+        help="Do not compress the plots (faster, but the files are larger)",
+    )
+    parser.add_argument(
+        "--no-latex",
+        dest="latex",
+        default=True,
+        action="store_false",
+        help="Disable LaTeX in Matplotlib text processing (needed for, eg, Gitlab CI)",
+    )
+
+
 def parse_args(*, combo: str = "charm", dcs_cpv_default: bool = False) -> argparse.ArgumentParser:
     actions = {
         "all": "Run all actions",
@@ -1366,6 +1399,7 @@ def parse_args(*, combo: str = "charm", dcs_cpv_default: bool = False) -> argpar
         default=repo_path / "plots/matplotlib" / default_execname,
         help="Output directory for Matplotlib plots",
     )
+    add_output_arguments(parser)
     parser.add_argument(
         "-p", "--prefix", type=str, default=f"{default_execname}_scanner", help="Prefix of scan file locations"
     )
@@ -1381,13 +1415,6 @@ def parse_args(*, combo: str = "charm", dcs_cpv_default: bool = False) -> argpar
         metavar="",
         default="",
         help="Additional batch submission options",
-    )
-    parser.add_argument(
-        "--no-latex",
-        dest="latex",
-        default=True,
-        action="store_false",
-        help="Disable LaTeX in Matplotlib text processing (needed for, eg, Gitlab CI)",
     )
     if combo != "ws":
         parser.add_argument(
@@ -1406,6 +1433,8 @@ def parse_args(*, combo: str = "charm", dcs_cpv_default: bool = False) -> argpar
             + ("" if dcs_cpv_default else " (default)"),
         )
     args = parser.parse_args()
+    if "eps" in args.formats and shutil.which("pdftocairo") is None:  # fail before running the scans
+        parser.error("saving EPS files requires pdftocairo (poppler)")
     args.dcs_cpv_default = dcs_cpv_default
     if combo != "ws" and args.dcs_cpv:
         args.extra_args += " --dcs-cpv"

@@ -11,7 +11,14 @@ import argparse
 import sys
 from pathlib import Path
 
-from charm_fitter.blue import Combination, Measurement, blue_parser, get_units_label, plot_measurements
+from charm_fitter.blue import (
+    Combination,
+    Measurement,
+    blue_parser,
+    get_units_label,
+    plot_measurements,
+    set_output_formats,
+)
 from charm_fitter.utils import setup_matplotlib
 
 MEASUREMENTS = {
@@ -89,6 +96,7 @@ def parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     args = parse_args()
     setup_matplotlib(usetex=args.latex)
+    set_output_formats(args.formats, compress=args.compress)
 
     if args.run_all:
         for comb in COMBINATIONS:

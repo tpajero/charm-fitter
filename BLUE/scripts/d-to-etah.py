@@ -12,7 +12,7 @@ import argparse
 import itertools
 from pathlib import Path
 
-from charm_fitter.blue import Measurement, blue_parser, get_units_label, plot_measurements
+from charm_fitter.blue import Measurement, blue_parser, get_units_label, plot_measurements, set_output_formats
 from charm_fitter.utils import setup_matplotlib
 
 
@@ -277,6 +277,7 @@ def parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     args = parse_args()
     setup_matplotlib(usetex=args.latex)
+    set_output_formats(args.formats, compress=args.compress)
 
     for m, d, e, h in itertools.product(["BF", "ACP"], ["dp", "ds"], ["eta", "etap"], ["pi", "k"]):
         plot_average(m, f"{d}-to-{e}{h}", args.date, args.outdir, arxiv=args.arxiv, pub=args.pub)
