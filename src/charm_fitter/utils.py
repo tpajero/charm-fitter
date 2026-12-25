@@ -21,8 +21,9 @@ from gc_core.mpl_tools import (
     lhcb_ls,
     plot1d,
     plot2d,
-    print_interval,
+    print_cl,
     read_gc_scan,
+    text_logo,
 )
 from gc_core.utils import save_figure
 from matplotlib.ticker import MaxNLocator
@@ -438,6 +439,77 @@ class Plot2D(_Plot):
 
 
 @dataclass
+class Overlay2D:
+    """Extra legend entries and post-draw artists for a 2D plot (e.g. a no-CPV marker or U-spin lines)."""
+
+    legtitles: list[str] = field(default_factory=list)
+    lopts: list[dict] = field(default_factory=list)
+    fopts: list[dict] = field(default_factory=list)
+    mopts: list[dict] = field(default_factory=list)
+    draw: Callable[[matplotlib.axes.Axes], None] | None = None
+
+
+def _no_cpv_marker_overlay() -> Overlay2D:
+    return Overlay2D(
+        legtitles=["No CP violation"],
+        lopts=[{}],
+        fopts=[{}],
+        mopts=[{"marker": "X", "color": "k"}],
+        draw=lambda ax: ax.plot([0], [0], "X", color="k", ms=8),
+    )
+
+
+def _u_spin_line_overlay() -> Overlay2D:
+    def draw(ax: matplotlib.axes.Axes) -> None:
+        # Exact U-spin
+        xmin, xmax = ax.get_xlim()
+        ymin, ymax = ax.get_ylim()
+        xline_max = min(xmax, -ymin)
+        xline_min = max(xmin, -ymax)
+        ax.axline((xline_min, -xline_min), (xline_max, -xline_max), color="g", linestyle="--")
+
+        # Improved U-spin (cf. eq. (7) of https://arxiv.org/pdf/2611.26449)
+        # Amplitude ratio A(KK)/A(pipi), computed by scripts/u-spin.py from the BF(D0 -> KK/pipi) PDG values
+        akk_over_app = 1.8091
+        xmin, xmax = ax.get_xlim()
+        ymin, ymax = ax.get_ylim()
+        xline_max = min(xmax, -ymin / akk_over_app)
+        xline_min = max(xmin, -ymax / akk_over_app)
+        ax.axline(
+            (xline_min, -xline_min * akk_over_app), (xline_max, -xline_max * akk_over_app), color="b", linestyle=":"
+        )
+
+    return Overlay2D(
+        legtitles=["U-spin symmetry", "Improved U-spin prediction"],
+        lopts=[{"color": "g", "lw": 2, "ls": "--"}, {"color": "b", "lw": 2, "ls": ":"}],
+        fopts=[{}, {}],
+        mopts=[{}, {}],
+        draw=draw,
+    )
+
+
+_NO_CPV_MARKER_PAIRS = {("phiM", "phiG"), ("qop", "phi"), ("Acp_KK", "Acp_PP"), ("Acp_KK", "phiM")}
+_U_SPIN_LINE_PAIR = ("Acp_KK", "Acp_PP")
+
+
+def charm_2d_overlay(xname: str, yname: str) -> Overlay2D | None:
+    """No-CPV-marker / U-spin-line overlay for a 2D plot of the given parameter pair, if applicable."""
+    pair = (xname, yname)
+    if pair == _U_SPIN_LINE_PAIR:
+        u_spin, no_cpv = _u_spin_line_overlay(), _no_cpv_marker_overlay()
+        return Overlay2D(
+            legtitles=u_spin.legtitles + no_cpv.legtitles,
+            lopts=u_spin.lopts + no_cpv.lopts,
+            fopts=u_spin.fopts + no_cpv.fopts,
+            mopts=u_spin.mopts + no_cpv.mopts,
+            draw=lambda ax: (u_spin.draw(ax), no_cpv.draw(ax)),
+        )
+    if pair in _NO_CPV_MARKER_PAIRS:
+        return _no_cpv_marker_overlay()
+    return None
+
+
+@dataclass
 class Plotter:
     """Main class to make 1D and 2D Matplotlib plots."""
 
@@ -466,6 +538,8 @@ class Plotter:
     axes_origin: tuple[int, int] = (-1, -1)
     prune_xlabel: bool = False
     prune_ylabel: bool = False
+    overlay_2d: Overlay2D | None = None
+    despike: bool = False  # replace isolated outlying bins of 2D scans, e.g. failed fits, by their neighbours' median
 
     # Mutable defaults must use default_factory
     scanpoints: list[list[float]] = field(default_factory=list)
@@ -490,7 +564,7 @@ class Plotter:
         marker=None,
     ):
         if scanname is not None:
-            x, y, z, pt = get_scan_res(scanname, *pars)
+            x, y, z, pt = get_scan_res(scanname, *pars, despike=self.despike)
 
             if self.xtransf is not None:
                 x = self.xtransf(x)
@@ -554,31 +628,11 @@ class Plotter:
         legopts = {}
 
         # Extra legend entries of 2D plots (reference lines and markers), added before sizing the legend box
-        NO_CPV_MS = "X"
-        no_cpv_marker = u_spin_line = False
-        if self.dim == 2:
-            no_cpv_marker = any(
-                var1 in str(self.save) and var2 in str(self.save)
-                for var1, var2 in [("phiM", "phiG"), ("qop", "phi"), ("Acp_KK", "Acp_PP"), ("Acp_KK", "phiM")]
-            )
-            u_spin_line = "Acp_KK" in str(self.save) and "Acp_PP" in str(self.save)
-
-            if u_spin_line:
-                self.legtitles.extend(["U-spin symmetry", "Improved U-spin prediction"])
-                self.lopts.extend(
-                    [
-                        {"color": "g", "lw": 2, "ls": "--"},
-                        {"color": "b", "lw": 2, "ls": ":"},
-                    ]
-                )
-                self.fopts.extend([{}, {}])
-                self.mopts.extend([{}, {}])
-
-            if no_cpv_marker:
-                self.legtitles.append(r"No CP violation")
-                self.lopts.append({})
-                self.fopts.append({})
-                self.mopts.append({"marker": NO_CPV_MS, "color": "k"})
+        if self.dim == 2 and self.overlay_2d is not None:
+            self.legtitles.extend(self.overlay_2d.legtitles)
+            self.lopts.extend(self.overlay_2d.lopts)
+            self.fopts.extend(self.overlay_2d.fopts)
+            self.mopts.extend(self.overlay_2d.mopts)
 
         # Legend bounding box: one row per 0.07 of the axes height and one column per 0.2 of its width. Boxes anchored
         # on the right keep their right edge fixed, so that multi-column legends grow towards the left.
@@ -651,50 +705,14 @@ class Plotter:
                 **kwargs,
             )
 
-            if u_spin_line:
-                # Exact U-spin
-                xmin, xmax = ax.get_xlim()
-                ymin, ymax = ax.get_ylim()
-                xline_max = min(xmax, -ymin)
-                xline_min = max(xmin, -ymax)
-                ax.axline(
-                    (xline_min, -xline_min),
-                    (xline_max, -xline_max),
-                    color="g",
-                    linestyle="--",
-                )
+            if self.overlay_2d is not None and self.overlay_2d.draw is not None:
+                self.overlay_2d.draw(ax)
 
-                # Improved U-spin (cf. https://indico.cern.ch/event/1440982/contributions/6530703/)
-                # Amplitude ratio A(KK)/A(pipi), computed by scripts/u-spin.py from the BF(D0 -> KK/pipi) PDG values
-                akk_over_app = 1.8091
-                xmin, xmax = ax.get_xlim()
-                ymin, ymax = ax.get_ylim()
-                xline_max = min(xmax, -ymin / akk_over_app)
-                xline_min = max(xmin, -ymax / akk_over_app)
-                ax.axline(
-                    (xline_min, -xline_min * akk_over_app),
-                    (xline_max, -xline_max * akk_over_app),
-                    color="b",
-                    linestyle=":",
-                )
-
-            if no_cpv_marker:
-                ax.plot([0], [0], NO_CPV_MS, color="k", ms=8)
-
-        logo_xright = 0.97
-        if self.logo == "l":
-            logo_x, logo_y = 0.03, 0.92
-        elif self.logo in ["bl", "br"]:
-            logo_x, logo_y = (0.03 if self.logo == "bl" else logo_xright), 0.06
-            if self.logo_subtitle:
-                logo_y += 0.04
-        else:
-            logo_x, logo_y = logo_xright, 0.92
         charm_fitter_logo(
-            pos=(logo_x, logo_y),
+            pos=(0.03 if "l" in self.logo else 0.97, 0.04 if "b" in self.logo else 0.965),
             subtitle=self.logo_subtitle,
             ax=ax,
-            ha="left" if self.logo in ["l", "bl"] else "right",
+            box_alignment=(0 if "l" in self.logo else 1, 0 if "b" in self.logo else 1),
         )
 
         # limits
@@ -847,24 +865,10 @@ def getfnames(prefix: str, xpar: str, ypar: str | None = None):
     return fname, bfname
 
 
-def print_cl(prefix: str, xpar: str, prob: bool = True):
-    pref = prefix.split("scanner")[1]
-    suff = "Prob" if prob else "Plugin"
-    fname = f"plots/cl/clintervals{pref}_{xpar}_{suff}.py"
-    if not Path(fname).exists():
-        return
-
-    try:
-        print_interval(fname, nsigma=1)
-    except Exception:
-        return
-
-
-def get_scan_res(prefix: str, xpar: str, ypar: str | None = None):
+def get_scan_res(prefix: str, xpar: str, ypar: str | None = None, *, despike: bool = False):
     pars = [xpar]
     if ypar is not None:
         pars.append(ypar)
-        print_cl(prefix, xpar)
 
     fname, bfname = getfnames(prefix, xpar, ypar)
 
@@ -872,8 +876,9 @@ def get_scan_res(prefix: str, xpar: str, ypar: str | None = None):
     if ypar is not None:
         header_str += f" , {ypar}"
     print(header_str)
+    print_cl(prefix, xpar, ypar)
 
-    return read_gc_scan(fname, bfname, pars)
+    return read_gc_scan(fname, bfname, pars, despike=despike)
 
 
 def _combiner_string(id: int | list[int]) -> str:
@@ -1245,6 +1250,8 @@ def plots_2d(
             xrange=plot.xrange.range,
             yrange=plot.yrange.range,
             levels=plot.levels,
+            overlay_2d=charm_2d_overlay(xname, yname),
+            despike=args.despike,
             logo=plot.logo,
             logo_subtitle=cfg.logo_date,
             legpos=plot.legpos,
@@ -1399,6 +1406,12 @@ def parse_args(*, combo: str = "charm", dcs_cpv_default: bool = False) -> argpar
         default=repo_path / "plots/matplotlib" / default_execname,
         help="Output directory for Matplotlib plots",
     )
+    parser.add_argument(
+        "--despike",
+        default=False,
+        action="store_true",
+        help="Replace isolated outlying bins of the 2D scans, e.g. failed fits, by the median of their neighbours",
+    )
     add_output_arguments(parser)
     parser.add_argument(
         "-p", "--prefix", type=str, default=f"{default_execname}_scanner", help="Prefix of scan file locations"
@@ -1459,38 +1472,24 @@ def cwd(path):
 
 
 def charm_fitter_logo(
-    pos: tuple[float, float] = (0.02, 0.88),
+    pos: tuple[float, float] = (0.03, 0.965),
     subtitle: str = "",
     ax: matplotlib.axes.Axes | None = None,
-    ha: str = "left",
+    box_alignment: tuple[float, float] = (0, 1),
 ) -> None:
-    """Add the CharmFitter logo to the current Matplotlib plot (or ax, if given)."""
-    ax = ax or plt.gca()
-    props = dict(fc="none", ec="none", boxstyle="square,pad=0.1")
-    font = {"family": "Times New Roman", "weight": 400}
-    usetex = plt.rcParams["text.usetex"]
-    ax.text(
-        *pos,
-        r"$\textsc{CharmFitter}$" if usetex else "CharmFitter",
-        transform=ax.transAxes,
-        size=16,
-        ha=ha,
-        bbox=props,
-        fontdict=font,
-        usetex=usetex,
-    )
+    """Add the CharmFitter logo to the current Matplotlib plot (or ax, if given).
+
+    Args:
+        pos: Position of the logo in axes coordinates.
+        subtitle: Text below the logo (none if empty).
+        ax: Axes to draw the logo on.
+        box_alignment: Point of the logo box placed at `pos`, from (0, 0) (bottom left) to (1, 1) (top right). The lines
+            are aligned to the right if the box is.
+    """
+    lines = [(r"$\textsc{CharmFitter}$" if plt.rcParams["text.usetex"] else "CharmFitter", 16)]
     if subtitle:
-        ax.text(
-            pos[0],
-            pos[1] - 0.05,
-            subtitle,
-            transform=ax.transAxes,
-            size=min(12.2, 12.2 * 20 / len(subtitle)),
-            ha=ha,
-            bbox=props,
-            fontdict=font,
-            usetex=usetex,
-        )
+        lines.append((subtitle, min(12.2, 12.2 * 20 / len(subtitle))))
+    text_logo(pos, lines, ax=ax, box_alignment=box_alignment, align="right" if box_alignment[0] == 1 else "left")
 
 
 def get_configuration(config_fpath: Path) -> PlottingConfig:

@@ -187,6 +187,11 @@ def get_measures(obs: str, comb: str, *, pre_bf: bool) -> list[Measurement]:
     return [MEASURES[name] for name in members] + [combination.average]
 
 
+def has_pre_bf(obs: str, comb: str) -> bool:
+    """Whether the combination has pre-B-factory members, i.e. whether its `--pre-bf` figure differs from the default."""
+    return any(name in PRE_BF_MEASURES for name in COMBINATIONS[obs][comb].members)
+
+
 def plot_average(obs: str, comb: str, out_dir: Path, *, pre_bf: bool, arxiv: bool, pub: bool) -> None:
     measures = get_measures(obs, comb, pre_bf=pre_bf)
     units = 1e-3
@@ -226,8 +231,8 @@ def parse_args() -> argparse.Namespace:
         "--pre-bf",
         action="store_true",
         help=f"Also show the pre-B-factory measurements ({', '.join(sorted(PRE_BF_MEASURES))}), when they are "
-        "members of the chosen combination. Hidden by default: their large uncertainties would otherwise force a "
-        "much wider x-axis range, making the rest of the figure hard to read.",
+        "members of the chosen combination (an error if it has none). Hidden by default: their large uncertainties "
+        "would otherwise force a much wider x-axis range, making the rest of the figure hard to read.",
     )
     parser.add_argument(
         "--run-all",
@@ -245,8 +250,14 @@ if __name__ == "__main__":
     if args.run_all:
         for obs, combs in COMBINATIONS.items():
             for comb in combs:
-                for pre_bf in [False, True]:
+                for pre_bf in [False, True] if has_pre_bf(obs, comb) else [False]:
                     for arxiv, pub in [(False, False), (True, False), (False, True)]:
                         plot_average(obs, comb, args.outdir, pre_bf=pre_bf, arxiv=arxiv, pub=pub)
     else:
+        get_measures(args.obs, args.comb, pre_bf=False)  # exits with an error if the combination does not exist
+        if args.pre_bf and not has_pre_bf(args.obs, args.comb):
+            sys.exit(
+                f"The combination {args.comb!r} of {args.obs!r} has no pre-B-factory measurements: the --pre-bf figure "
+                "would be identical to the default one. Run without --pre-bf. Exiting..."
+            )
         plot_average(args.obs, args.comb, args.outdir, pre_bf=args.pre_bf, arxiv=args.arxiv, pub=args.pub)
