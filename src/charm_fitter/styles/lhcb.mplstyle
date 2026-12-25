@@ -19,7 +19,7 @@ font.size:   16
 font.weight: 400
 
 text.usetex : True
-text.latex.preamble : \usepackage{amsmath}\usepackage{mathptmx}
+text.latex.preamble : \usepackage{amsmath}
 pgf.preamble: \usepackage{xcolor}\definecolor{deepskyblue}{rgb}{0.0,0.75,1.0}\usepackage{hyperref}\hypersetup{colorlinks,urlcolor=deepskyblue,linkcolor=deepskyblue}
 
 errorbar.capsize : 2

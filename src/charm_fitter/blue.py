@@ -7,8 +7,28 @@ from pathlib import Path
 
 import matplotlib
 import matplotlib.pyplot as plt
+from gc_core.utils import save_figure
 
-from charm_fitter.utils import repo_path
+from charm_fitter.utils import add_output_arguments, repo_path
+
+# Formats in which `plot_measurements` saves each plot (see `set_output_formats` and the `--formats` option)
+_OUTPUT_FORMATS: list[str] = ["pdf"]
+_COMPRESS: bool = True
+
+
+_HREF_FALLBACK_PREAMBLE = (
+    r"\usepackage{xcolor}\definecolor{deepskyblue}{rgb}{0.0,0.75,1.0}"
+    r"\providecommand{\href}[2]{\textcolor{deepskyblue}{#2}}"
+)
+
+
+def set_output_formats(formats: list[str], *, compress: bool = True) -> None:
+    """Set the formats (file extensions, e.g. ["pdf", "svg"]) in which `plot_measurements` saves the plots, and whether
+    to compress them."""
+    global _COMPRESS
+    _OUTPUT_FORMATS[:] = formats
+    _COMPRESS = compress
+
 
 # arXiv ID -> (publication, DOI)
 PUBLICATIONS: dict[str, tuple[str, str]] = {
@@ -350,7 +370,14 @@ def plot_measurements(
     # Need more than one iteration in constrained_layout mode to ensure correct rendering (see dy.py).
     # https://matplotlib.org/stable/users/explain/axes/constrainedlayout_guide.html -> other caveats
     fig.canvas.draw()
-    fig.savefig(out_path)
+    for ext in _OUTPUT_FORMATS:
+        rc = {}
+        if ext == "svg" and plt.rcParams["text.usetex"]:
+            # All formats but SVG go through the PGF backend, which loads hyperref (see `pgf.preamble` in the style
+            # file). In SVG files, render \href links as colored text, matching the PDF link color.
+            rc["text.latex.preamble"] = plt.rcParams["text.latex.preamble"] + _HREF_FALLBACK_PREAMBLE
+        with matplotlib.rc_context(rc):
+            save_figure(fig, out_path.with_suffix(f".{ext}"), compress=_COMPRESS)
     plt.close(fig)
 
 
@@ -379,11 +406,5 @@ def blue_parser(default_outdir: str) -> argparse.ArgumentParser:
         help="Print the publication reference (linked to its DOI) next to the measurements on the plot. "
         "Falls back to the arXiv ID for measurements not yet published",
     )
-    parser.add_argument(
-        "--no-latex",
-        dest="latex",
-        default=True,
-        action="store_false",
-        help="Disable LaTeX in Matplotlib text processing (needed for, e.g., Gitlab CI).",
-    )
+    add_output_arguments(parser)
     return parser
